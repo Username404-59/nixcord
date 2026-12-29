@@ -153,9 +153,9 @@ jobs:
           - system: aarch64-linux
             runner: ubuntu-26.04-arm
           - system: aarch64-darwin
-            runner: macos-15
+            runner: ubuntu-26.04-arm
     runs-on: >-
-      ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+      ${{ matrix.system == 'aarch64-darwin' &&
           'ubuntu-26.04-arm' || matrix.runner }}
     timeout-minutes: 360
     cache-mode: write
@@ -177,11 +177,11 @@ jobs:
       - uses: $/.github/actions/install-nix
         with:
           extra-conf: >-
-            ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+            ${{ matrix.system == 'aarch64-darwin' &&
                 'extra-platforms = aarch64-darwin' || '' }}
 
       - uses: $/.github/actions/install-rosemary
-        if: matrix.system == 'aarch64-darwin' && github.run_attempt > 1
+        if: matrix.system == 'aarch64-darwin'
 
       - uses: $/.github/actions/import-bun-deps
 

@@ -24,9 +24,9 @@ jobs:
             runner: ubuntu-26.04-arm
           - system: aarch64-darwin
             partition: all
-            runner: macos-15
+            runner: ubuntu-26.04-arm
     runs-on: >-
-      ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+      ${{ matrix.system == 'aarch64-darwin' &&
           'ubuntu-26.04-arm' || matrix.runner }}
     timeout-minutes: 360
     permissions:
@@ -39,11 +39,11 @@ jobs:
       - uses: $/.github/actions/install-nix
         with:
           extra-conf: >-
-            ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+            ${{ matrix.system == 'aarch64-darwin' &&
                 'extra-platforms = aarch64-darwin' || '' }}
 
       - uses: $/.github/actions/install-rosemary
-        if: matrix.system == 'aarch64-darwin' && github.run_attempt > 1
+        if: matrix.system == 'aarch64-darwin'
 
       # Both partitions transitively depend on the client Bun stores
       - uses: $/.github/actions/import-bun-deps

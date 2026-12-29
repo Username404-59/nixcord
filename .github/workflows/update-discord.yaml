@@ -68,7 +68,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.update-discord.outputs.matrix) }}
     runs-on: >-
-      ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+      ${{ matrix.system == 'aarch64-darwin' &&
           'ubuntu-26.04-arm' || matrix.runner }}
     timeout-minutes: 360
     # Each runner sets only its own output so completion order doesn't matter
@@ -92,11 +92,11 @@ jobs:
       - uses: $/.github/actions/install-nix
         with:
           extra-conf: >-
-            ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+            ${{ matrix.system == 'aarch64-darwin' &&
                 'extra-platforms = aarch64-darwin' || '' }}
 
       - uses: $/.github/actions/install-rosemary
-        if: matrix.system == 'aarch64-darwin' && github.run_attempt > 1
+        if: matrix.system == 'aarch64-darwin'
 
       - name: Build affected packages and checks
         id: build
