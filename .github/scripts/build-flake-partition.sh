@@ -8,7 +8,7 @@ partition=$1
 system=$2
 host=$(nix eval --impure --raw --expr builtins.currentSystem)
 if [[ "$system" != "$host" ]]; then
-  echo "Expected a native $system runner, got $host" >&2
+  echo "Expected a native $system Nix runtime, got $host" >&2
   exit 1
 fi
 
@@ -36,9 +36,9 @@ add_targets() {
 }
 
 case "$partition" in
-modules) nix "${nix_args[@]}" flake check --no-build ;;
+modules) nix "${nix_args[@]}" flake check --system "$system" --no-build ;;
 all)
-  nix "${nix_args[@]}" flake check --no-build
+  nix "${nix_args[@]}" flake check --system "$system" --no-build
   add_targets packages
   ;;
 clients) add_targets packages ;;

@@ -1,0 +1,63 @@
+name: Install Rosemary
+description: Register Rosemary to run ARM64 Darwin binaries on ARM64 Linux
+
+runs:
+  using: composite
+  steps:
+    - name: Build Rosemary for the Linux runner
+      id: rosemary
+      shell: bash
+      run: |
+        set -o errexit -o nounset -o pipefail
+        rosemary=$(nix build --no-link --print-out-paths github:microlift/rosemary#rosemary)
+        if [[ ! -x "$rosemary/bin/rosemary" ]]; then
+          echo "::error::Rosemary executable not found in $rosemary"
+          exit 1
+        fi
+        echo "path=$rosemary/bin/rosemary" >> "$GITHUB_OUTPUT"
+
+    - name: Register ARM64 Darwin binaries with Rosemary
+      shell: bash
+      env:
+        ROSEMARY: ${{ steps.rosemary.outputs.path }}
+      run: |
+        set -o errexit -o nounset -o pipefail
+        binfmt=/proc/sys/fs/binfmt_misc
+        if ! mountpoint -q "$binfmt"; then
+          sudo mount -t binfmt_misc binfmt_misc "$binfmt"
+        fi
+        magic=':rosemary-aarch64-darwin:M::\\xcf\\xfa\\xed\\xfe\\x0c\\x00\\x00\\x01:'
+        mask='\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff'
+        printf '%s%s:%s:F\n' "$magic" "$mask" "$ROSEMARY" |
+          sudo tee "$binfmt/register" >/dev/null
+        echo 'ROSEMARY_PREFIX_SETUP=download' >> "$GITHUB_ENV"
+        ROSEMARY_PREFIX_SETUP=download "$ROSEMARY" prefix create
+        echo 'ROSEMARY_PREFIX=off' >> "$GITHUB_ENV"
+        echo 'env-keep = ROSEMARY_PREFIX' | sudo tee -a /etc/nix/nix.conf >/dev/null
+        sudo systemctl set-environment ROSEMARY_PREFIX=off
+        sudo systemctl restart nix-daemon.service
+
+    - name: Run Darwin Nix through Rosemary
+      shell: bash
+      env:
+        ROSEMARY: ${{ steps.rosemary.outputs.path }}
+      run: |
+        set -o errexit -o nounset -o pipefail
+        nixpkgs=$(nix eval --raw --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.outPath')
+        darwin_nix=$(nix build --system aarch64-darwin --no-link --print-out-paths "path:$nixpkgs#nix")
+        shim="$RUNNER_TEMP/rosemary-nix"
+        mkdir -p "$shim"
+        {
+          printf '#!/usr/bin/env bash\n'
+          printf 'set -o errexit -o nounset -o pipefail\n'
+          printf 'exec env ROSEMARY_PREFIX=off %q %q "$@"\n' \
+            "$ROSEMARY" "$darwin_nix/bin/nix"
+        } > "$shim/nix"
+        chmod +x "$shim/nix"
+        sudo install -m 755 "$shim/nix" /usr/local/bin/nix
+        system=$(ROSEMARY_PREFIX=off "$ROSEMARY" "$darwin_nix/bin/nix" \
+          eval --impure --raw --expr builtins.currentSystem)
+        if [[ "$system" != aarch64-darwin ]]; then
+          echo "::error::Rosemary Nix reported $system instead of aarch64-darwin"
+          exit 1
+        fi

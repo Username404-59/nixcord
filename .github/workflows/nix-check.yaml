@@ -22,13 +22,12 @@ jobs:
             runner: ubuntu-26.04
           - system: aarch64-linux
             runner: ubuntu-26.04-arm
-          # Use one hosted Mac for both partitions to reduce runner demand
           - system: aarch64-darwin
             partition: all
             runner: macos-15
     runs-on: >-
-      ${{ matrix.system == 'aarch64-darwin' &&
-          (github.run_attempt == 2 || github.run_attempt == 4) && 'macos-26' || matrix.runner }}
+      ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+          'ubuntu-26.04-arm' || matrix.runner }}
     timeout-minutes: 360
     permissions:
       contents: read
@@ -38,11 +37,18 @@ jobs:
           persist-credentials: false
 
       - uses: $/.github/actions/install-nix
+        with:
+          extra-conf: >-
+            ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+                'extra-platforms = aarch64-darwin' || '' }}
+
+      - uses: $/.github/actions/install-rosemary
+        if: matrix.system == 'aarch64-darwin' && github.run_attempt > 1
 
       # Both partitions transitively depend on the client Bun stores
       - uses: $/.github/actions/import-bun-deps
 
-      - name: Build native flake partition
+      - name: Build target flake partition
         env:
           PARTITION: ${{ matrix.partition }}
           EXPECTED_SYSTEM: ${{ matrix.system }}

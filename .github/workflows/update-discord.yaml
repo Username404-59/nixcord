@@ -68,8 +68,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.update-discord.outputs.matrix) }}
     runs-on: >-
-      ${{ matrix.system == 'aarch64-darwin' &&
-          (github.run_attempt == 2 || github.run_attempt == 4) && 'macos-26' || matrix.runner }}
+      ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+          'ubuntu-26.04-arm' || matrix.runner }}
     timeout-minutes: 360
     # Each runner sets only its own output so completion order doesn't matter
     outputs:
@@ -90,6 +90,13 @@ jobs:
           kind: ${{ inputs.kind }}
 
       - uses: $/.github/actions/install-nix
+        with:
+          extra-conf: >-
+            ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+                'extra-platforms = aarch64-darwin' || '' }}
+
+      - uses: $/.github/actions/install-rosemary
+        if: matrix.system == 'aarch64-darwin' && github.run_attempt > 1
 
       - name: Build affected packages and checks
         id: build
@@ -100,13 +107,19 @@ jobs:
         run: |
           set -o errexit -o nounset -o pipefail
           system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          if [[ "$EXPECTED_SYSTEM" == aarch64-darwin && "$RUNNER_OS" == Linux ]]; then
+            if ! grep -Fxq enabled /proc/sys/fs/binfmt_misc/rosemary-aarch64-darwin; then
+              echo "::error::Rosemary binfmt handler is not enabled"
+              exit 1
+            fi
+          fi
           if [[ "$system" != "$EXPECTED_SYSTEM" ]]; then
-            echo "::error::Expected $EXPECTED_SYSTEM, got $system"
+            echo "::error::Expected Nix runtime $EXPECTED_SYSTEM, got $system"
             exit 1
           fi
           read -r -a packages <<< "$DISCORD_PACKAGES"
           nix_args=()
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
+          if [[ "$EXPECTED_SYSTEM" == "aarch64-darwin" ]]; then
             nix_args+=(--max-jobs 1 --cores 2)
           fi
           log="$RUNNER_TEMP/discord-build.log"

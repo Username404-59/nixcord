@@ -155,8 +155,8 @@ jobs:
           - system: aarch64-darwin
             runner: macos-15
     runs-on: >-
-      ${{ matrix.system == 'aarch64-darwin' &&
-          (github.run_attempt == 2 || github.run_attempt == 4) && 'macos-26' || matrix.runner }}
+      ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+          'ubuntu-26.04-arm' || matrix.runner }}
     timeout-minutes: 360
     cache-mode: write
     permissions:
@@ -175,14 +175,27 @@ jobs:
           kind: plugins
 
       - uses: $/.github/actions/install-nix
+        with:
+          extra-conf: >-
+            ${{ matrix.system == 'aarch64-darwin' && github.run_attempt > 1 &&
+                'extra-platforms = aarch64-darwin' || '' }}
+
+      - uses: $/.github/actions/install-rosemary
+        if: matrix.system == 'aarch64-darwin' && github.run_attempt > 1
 
       - uses: $/.github/actions/import-bun-deps
 
-      - name: Verify native runner
+      - name: Verify runner for target system
         run: |
           system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          if [[ "$EXPECTED_SYSTEM" == aarch64-darwin && "$RUNNER_OS" == Linux ]]; then
+            if ! grep -Fxq enabled /proc/sys/fs/binfmt_misc/rosemary-aarch64-darwin; then
+              echo "::error::Rosemary binfmt handler is not enabled"
+              exit 1
+            fi
+          fi
           if [[ "$system" != "$EXPECTED_SYSTEM" ]]; then
-            echo "::error::Expected $EXPECTED_SYSTEM, got $system"
+            echo "::error::Expected Nix runtime $EXPECTED_SYSTEM, got $system"
             exit 1
           fi
 
@@ -205,10 +218,14 @@ jobs:
       - name: Build packages and run checks
         run: |
           set -o errexit -o nounset -o pipefail
-          packages=(.#equicord .#vencord .#moonlight)
+          packages=(
+            ".#packages.$EXPECTED_SYSTEM.equicord"
+            ".#packages.$EXPECTED_SYSTEM.vencord"
+            ".#packages.$EXPECTED_SYSTEM.moonlight"
+          )
           if [[ "$EXPECTED_SYSTEM" != "aarch64-linux" ]] &&
             ! git diff --quiet HEAD -- pkgs/equicord/phoenix.nix; then
-            packages+=(.#equicord-phoenix)
+            packages+=(".#packages.$EXPECTED_SYSTEM.equicord-phoenix")
           fi
           # Sunbird also supplies the expiry patcher used by standalone Phoenix
           if ! git diff --quiet HEAD -- pkgs/sunbird/default.nix; then
@@ -217,19 +234,19 @@ jobs:
               channels=(development)
             fi
             for channel in "${channels[@]}"; do
-              packages+=(".#discord-phoenix-$channel-patched.tests.desktop")
+              packages+=(".#packages.$EXPECTED_SYSTEM.discord-phoenix-$channel-patched.tests.desktop")
             done
           fi
           if [[ "$EXPECTED_SYSTEM" != "x86_64-linux" ]]; then
-            packages+=(.#goofcord)
+            packages+=(".#packages.$EXPECTED_SYSTEM.goofcord")
             has_docs=$(nix eval --json ".#packages.$EXPECTED_SYSTEM" \
               --apply 'packages: packages ? docs')
             if [[ "$has_docs" == true ]]; then
-              packages+=(.#docs)
+              packages+=(".#packages.$EXPECTED_SYSTEM.docs")
             fi
           fi
           nix_args=()
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
+          if [[ "$EXPECTED_SYSTEM" == "aarch64-darwin" ]]; then
             nix_args+=(--max-jobs 1 --cores 2)
           fi
           nix build "${nix_args[@]}" --no-link --print-build-logs "${packages[@]}"
@@ -237,7 +254,8 @@ jobs:
             # Run the Phoenix VMs without competing emulators on the same host
             nix_args+=(--max-jobs 1)
           fi
-          bash .github/scripts/run-nix-build.sh flake check "${nix_args[@]}" --print-build-logs
+          bash .github/scripts/run-nix-build.sh flake check --system "$EXPECTED_SYSTEM" \
+            "${nix_args[@]}" --print-build-logs
 
       - name: Upload verified GoofCord dependencies
         if: matrix.system == 'aarch64-darwin'
